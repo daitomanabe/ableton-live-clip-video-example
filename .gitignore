@@ -1,0 +1,17 @@
+.DS_Store
+.env*
+*.pem
+*.key
+*.log
+__pycache__/
+.venv/
+node_modules/
+build/
+dist/
+*.als
+*.wav
+*.aif*
+*.mp3
+*.mov
+*.mp4
+*.webm

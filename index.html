@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Session clip sync</title>
+<style>
+  body { margin: 4vh auto; padding: 0 4vw; max-width: 900px; background: black; color: white; font: 16px/1.65 monospace }
+  header, label { display: flex; flex-wrap: wrap; justify-content: space-between; padding: .65rem 0 }
+  #screen { aspect-ratio: 16 / 9; background: #101010 }
+  canvas, video { width: 100%; height: 100%; object-fit: contain; display: block }
+  [hidden] { display: none }
+  input { font: inherit; width: min(65%, 32rem) }
+  output, p { color: #aaa }
+  progress { width: 100%; height: .45rem; accent-color: white }
+</style>
+<header>Session clip sync <output>Waiting for /clip</output></header>
+<div id="screen"><canvas width="960" height="540" aria-label="Loop test pattern"></canvas></div>
+<progress value="0" max="1" aria-label="Loop position"></progress>
+<p>Track 1 · Select two short local videos or use the test patterns.</p>
+<label>Row 1 <input type="file" accept="video/*"></label>
+<label>Row 2 <input type="file" accept="video/*"></label>
+<script>
+const statusLine = document.querySelector('output')
+const ctx = document.querySelector('canvas').getContext('2d')
+const bar = document.querySelector('progress')
+const videos = Array.from(document.querySelectorAll('input'), input => {
+  const video = document.createElement('video')
+  video.hidden = true
+  ctx.canvas.after(video)
+  video.muted = true
+  video.playsInline = true
+  video.preload = 'auto'
+  input.onchange = () => {
+    if (video.src) URL.revokeObjectURL(video.src)
+    if (input.files.length) video.src = URL.createObjectURL(input.files[0])
+    else video.removeAttribute('src')
+    video.load()
+  }
+  return video
+})
+
+// Seek from the clip's current phase. Never start a free-running video clock.
+function render({ slot, queued, phase, demo }) {
+  const name = slot < 0 ? 'Stopped' : 'Row ' + (slot + 1)
+  statusLine.value = (demo ? 'Demo' : 'Live') + ' · ' + name +
+    (queued < 0 ? '' : ' · Next ' + (queued + 1))
+  bar.value = phase
+  videos.forEach((v, row) => { v.hidden = row !== slot || !v.src || !!v.error })
+  ctx.canvas.hidden = !!videos[slot]?.src
+  ctx.clearRect(0, 0, 960, 540)
+  if (slot < 0) return
+  const video = videos[slot]
+  if (!video) { statusLine.value += ' · Unmapped'; return }
+  if (!video.src) {
+    ctx.fillStyle = 'white'
+    if (slot === 0) ctx.fillRect(900 * phase, 0, 60, 540)
+    else ctx.fillRect(0, 480 * phase, 960, 60)
+  } else if (video.error) {
+    statusLine.value += ' · Cannot decode file'
+  } else if (Number.isFinite(video.duration) && video.duration > 0) {
+    if (!video.seeking) video.currentTime = phase * video.duration
+  }
+}
+
+let timeout
+const events = new EventSource('/events')
+events.onmessage = event => {
+  render(JSON.parse(event.data))
+  clearTimeout(timeout)
+  timeout = setTimeout(() => {
+    render({ slot: -1, queued: -1, phase: 0 })
+    statusLine.value = 'Waiting for /clip'
+  }, 1000)
+}
+</script>
+</html>
